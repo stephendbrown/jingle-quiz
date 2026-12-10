@@ -2582,6 +2582,14 @@ const PREFIX = "jinglequiz-x26-";
 const QUESTION_MS = 30000;
 const MAX_PLAYERS = 60;
 const CODE_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+// PeerJS's bundled TURN relays (eu-0/us-0.turn.peerjs.com) no longer resolve, so only STUN is used by default.
+// To let players on strict networks (mobile data, guest Wi-Fi, VPNs) connect, add a TURN relay here.
+const TURN_SERVERS = [];
+const PEER_OPTS = { debug: 0, config: { iceServers: [
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  { urls: "stun:stun.cloudflare.com:3478" },
+  ...TURN_SERVERS,
+] } };
 const PeerCtor = window.Peer || (window.peerjs && window.peerjs.Peer);
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -2601,7 +2609,7 @@ function banner(msg, ms) {
 
 /* ---------------- Pixel art ---------------- */
 const PAL = { k: "#1b1b2f", w: "#f4f7ff", o: "#f28c28", r: "#d7263d", g: "#2a9d4b", G: "#17643a", s: "#f2c39b", b: "#8b4a2b",
-  B: "#5a2d18", y: "#f2b705", e: "#9fd8f5", p: "#ff8fa3", n: "#6b5a4e", x: "currentColor" };
+  B: "#5a2d18", y: "#f2b705", e: "#9fd8f5", p: "#ff8fa3", n: "#6b5a4e", l: "#4a78c2", L: "#2f5596", x: "currentColor" };
 const AVATARS = [
   { name: "Snowman", color: "#9fd8f5", px: ["...kkkk...", "...kkkk...", "..rrrrrr..", "..wwwwww..", ".wwkwwkww.", ".wwwoowww.", "..wwwwww..", ".wwwwwwww.", ".wwwkwwww.", "..wwwwww.."] },
   { name: "Elf", color: "#2a9d4b", px: [".....gy...", "....ggg...", "...gggg...", "..gggggg..", "..yyyyyy..", ".ssssssss.", ".sskssskss", ".sspsssps.", "..ssrrss..", "...gggg..."] },
@@ -2611,6 +2619,8 @@ const AVATARS = [
   { name: "Robin", color: "#d7263d", px: ["...nnnn...", "..nnnnnn..", ".nnknnnnn.", "ynnnnnnnn.", ".rrrrrnnn.", ".rrrrrrnnn", ".rrrrrrnn.", "..rrrrnn..", "...nnnn...", "...y..y..."] },
   { name: "Polar bear", color: "#e8eefc", px: [".ww....ww.", "wwwwwwwwww", "wwwwwwwwww", "wwkwwwwkww", "wwwwwwwwww", "wwwwkkwwww", ".wwwwwwww.", "..wwppww..", "..wwwwww..", "...wwww..."] },
   { name: "Santa", color: "#f2b705", px: ["......rw..", "...rrrr...", "..rrrrrr..", ".wwwwwwww.", ".ssssssss.", ".skssssks.", ".sssppsss.", ".wwwwwwww.", "..wwwwww..", "...wwww..."] },
+  { name: "Buddy", color: "#2a9d4b", px: [".....ggw..", "....ggg...", "...gggg...", "..wwwwww..", "..bssssb..", "..skssks..", "..psssps..", "...srrs...", "..ggyygg..", ".gggyyggg."] },
+  { name: "Narwhal", color: "#4a78c2", px: ["w.........", ".w........", "..w.......", "...llll...", "..llllll.L", ".lkllllllL", ".lllllllLL", ".eeeeelll.", "..eeeelll.", "....LL...."] },
 ];
 const ICONS = [ // answer symbols: tree, star, bell, gift
   { name: "Tree", px: ["...xx...", "...xx...", "..xxxx..", "...xx...", "..xxxx..", ".xxxxxx.", "xxxxxxxx", "...xx..."] },
@@ -2776,7 +2786,7 @@ function hostOpen(code, resumed) {
   show("host");
   $("#stage").innerHTML = `<div class="pcenter"><h2>Opening the North Pole switchboard…</h2></div>`;
   H.code = code;
-  const peer = new PeerCtor(PREFIX + code, { debug: 0 });
+  const peer = new PeerCtor(PREFIX + code, PEER_OPTS);
   H.peer = peer;
   peer.on("open", () => {
     H.resumeTries = 0; banner(null);
@@ -3130,10 +3140,14 @@ function playerConnect() {
   if (!PeerCtor) { playerJoinScreen(P.code, "Couldn't load the connection library. Refresh and try again."); return; }
   clearTimeout(P.connectTimer);
   if (P.peer && !P.peer.destroyed) P.peer.destroy();
-  const peer = new PeerCtor(undefined, { debug: 0 });
+  const peer = new PeerCtor(undefined, PEER_OPTS);
   P.peer = peer;
-  P.connectTimer = setTimeout(() => playerFail("Couldn't reach that game. Check the code and make sure the host screen is still open."), 15000);
+  P.stage = "starting";
+  P.connectTimer = setTimeout(() => playerFail(P.stage === "found"
+    ? "Found the game, but this network is blocking the connection. Join the same Wi-Fi as the host screen, or switch between Wi-Fi and mobile data, and turn off any VPN."
+    : "Couldn't reach that game. Check the code and make sure the host screen is still open."), 15000);
   peer.on("open", () => {
+    P.stage = "found";
     const conn = peer.connect(PREFIX + P.code, { reliable: true, serialization: "json" });
     P.conn = conn;
     conn.on("open", () => { clearTimeout(P.connectTimer); conn.send({ t: "join", pid: P.pid, name: P.name, avatar: P.avatar }); });
